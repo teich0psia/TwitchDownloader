@@ -164,7 +164,7 @@ namespace TwitchDownloaderWPF
                 {
                     // 3b. If standard flow fails, automatically try the unsubscribed flow.
                     AppendLog("Standard VOD info failed. Automatically trying to fetch unsubscribed VOD playlist.");
-                    playlistString = await TwitchHelper.GetVideoPlaylist_Unsub(videoId, new WpfTaskProgress((LogLevel)Settings.Default.LogLevels, SetPercent, SetStatus, AppendLog));
+                    playlistString = await UnsubVodService.GetVideoPlaylist(videoId, new WpfTaskProgress((LogLevel)Settings.Default.LogLevels, SetPercent, SetStatus, AppendLog));
                     if (string.IsNullOrWhiteSpace(playlistString))
                     {
                         // If the unsubscribed flow also fails, then we show the original error.

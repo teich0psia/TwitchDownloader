@@ -691,7 +691,7 @@ namespace TwitchDownloaderCore
             if (playlistString.Contains("vod_manifest_restricted") || playlistString.Contains("unauthorized_entitlements"))
             {
                 _progress.LogInfo("Standard VOD download failed. Automatically trying to fetch unsubscribed VOD playlist.");
-                playlistString = await TwitchHelper.GetVideoPlaylist_Unsub(downloadOptions.Id, _progress);
+                playlistString = await UnsubVodService.GetVideoPlaylist(downloadOptions.Id, _progress);
 
                 if (string.IsNullOrWhiteSpace(playlistString))
                 {
