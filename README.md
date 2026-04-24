@@ -13,6 +13,7 @@
 
 This document is also available in:
 
+- [**German / Deutsch**](README_de.md)]
 - [**Italian / Italiano**](README_it.md)
 - [**Japanese / 日本語**](README_ja.md)
 - [**Portuguese (Brazil) / Português (Brasil)**](README_pt-br.md)
@@ -21,6 +22,7 @@ This document is also available in:
 - [**Turkish / Türkçe**](README_tr.md)
 - [**Simplified Chinese / 简体中文**](README_zh-cn.md)
 - [**Traditonal Chinese / 繁體中文**](README_zh-tw.md)
+- [**French / Français**](README_fr.md)
 
 ## What Can It Do?
 
@@ -197,7 +199,7 @@ You can find more example commands in the [CLI README](TwitchDownloaderCLI/READM
 
 ## Requirements
 
-- [.NET 6.0.x SDK](https://dotnet.microsoft.com/en-us/download/dotnet/6.0)
+- [.NET 10.0.x SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 - About 1GB of disk space
 
 ## Build Instructions
@@ -239,13 +241,13 @@ dotnet publish TwitchDownloaderCLI -p:PublishProfile=<Profile>
 5. a) Navigate to the GUI build folder:
 
 ```
-cd TwitchDownloaderWPF/bin/Release/net6.0-windows/publish/win-x64
+cd TwitchDownloaderWPF/bin/Release/net10.0-windows/publish/win-x64
 ```
 
 5. b) Navigate to the CLI build folder:
 
 ```
-cd TwitchDownloaderCLI/bin/Release/net6.0/publish
+cd TwitchDownloaderCLI/bin/Release/net10.0/publish
 ```
 
 # Third Party Credits
