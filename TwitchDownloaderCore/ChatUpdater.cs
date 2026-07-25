@@ -1,10 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.IO;
-using System.IO.Compression;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
+﻿using System.IO.Compression;
 using TwitchDownloaderCore.Chat;
 using TwitchDownloaderCore.Interfaces;
 using TwitchDownloaderCore.Models;
@@ -106,7 +100,7 @@ namespace TwitchDownloaderCore
                         await ChatJson.SerializeAsync(outputStream, chatRoot, cancellationToken);
                         break;
                     case ChatFormat.Html:
-                        await ChatHtml.SerializeAsync(outputStream, outputFileInfo.FullName, chatRoot, _progress, chatRoot.embeddedData != null && (chatRoot.embeddedData.firstParty?.Count > 0 || chatRoot.embeddedData.twitchBadges?.Count > 0), cancellationToken);
+                        await ChatHtml.SerializeAsync(outputStream, outputFileInfo.FullName, chatRoot, _cacheDir, _progress, chatRoot.embeddedData != null && (chatRoot.embeddedData.firstParty?.Count > 0 || chatRoot.embeddedData.twitchBadges?.Count > 0), cancellationToken);
                         break; // If there is embedded data, it's almost guaranteed to be first party emotes or badges.
                     case ChatFormat.Text:
                         await ChatText.SerializeAsync(outputStream, chatRoot, _updateOptions.TextTimestampFormat);
@@ -160,22 +154,31 @@ namespace TwitchDownloaderCore
                 chatRoot.video.viewCount = videoInfo.viewCount;
                 chatRoot.video.game = videoInfo.game?.displayName;
 
-                var chaptersInfo = (await TwitchHelper.GetOrGenerateVideoChapters(videoId, videoInfo)).data.video.moments.edges;
-                foreach (var responseChapter in chaptersInfo)
+                var chaptersInfo = (await TwitchHelper.GetOrGenerateVideoChapters(videoId, videoInfo, _progress)).data.video.moments.edges;
+
+                // Test if chat was downloaded before the end of stream, append new chapters if so
+                var lastChapter = chatRoot.video.chapters.LastOrDefault();
+                if (lastChapter is null
+                    || chatRoot.video.chapters.Count < chaptersInfo.Count
+                    || (chatRoot.video.chapters.Count == chaptersInfo.Count && lastChapter.startMilliseconds + lastChapter.lengthMilliseconds < videoInfo.lengthSeconds * 1000))
                 {
-                    chatRoot.video.chapters.Add(new VideoChapter
+                    chatRoot.video.chapters.Remove(lastChapter);
+                    foreach (var responseChapter in chaptersInfo.Skip(chatRoot.video.chapters.Count))
                     {
-                        id = responseChapter.node.id,
-                        startMilliseconds = responseChapter.node.positionMilliseconds,
-                        lengthMilliseconds = responseChapter.node.durationMilliseconds,
-                        _type = responseChapter.node._type,
-                        description = responseChapter.node.description,
-                        subDescription = responseChapter.node.subDescription,
-                        thumbnailUrl = responseChapter.node.thumbnailURL,
-                        gameId = responseChapter.node.details.game?.id,
-                        gameDisplayName = responseChapter.node.details.game?.displayName,
-                        gameBoxArtUrl = responseChapter.node.details.game?.boxArtURL
-                    });
+                        chatRoot.video.chapters.Add(new VideoChapter
+                        {
+                            id = responseChapter.node.id,
+                            startMilliseconds = responseChapter.node.positionMilliseconds,
+                            lengthMilliseconds = responseChapter.node.durationMilliseconds,
+                            _type = responseChapter.node._type,
+                            description = responseChapter.node.description,
+                            subDescription = responseChapter.node.subDescription,
+                            thumbnailUrl = responseChapter.node.thumbnailURL,
+                            gameId = responseChapter.node.details.game?.id,
+                            gameDisplayName = responseChapter.node.details.game?.displayName,
+                            gameBoxArtUrl = responseChapter.node.details.game?.boxArtURL
+                        });
+                    }
                 }
             }
             else
@@ -208,6 +211,7 @@ namespace TwitchDownloaderCore
                 if (chatRoot.video.chapters is not { Count: > 0 })
                 {
                     var clipChapter = TwitchHelper.GenerateClipChapter(clipRenderStatus);
+                    chatRoot.video.chapters.Clear();
                     chatRoot.video.chapters.Add(new VideoChapter
                     {
                         id = clipChapter.node.id,

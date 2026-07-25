@@ -1,4 +1,6 @@
-using System;
+using System.Buffers;
+using System.Diagnostics;
+using System.Globalization;
 
 namespace TwitchDownloaderCore.Extensions
 {
@@ -279,6 +281,58 @@ namespace TwitchDownloaderCore.Extensions
                 idxB = idxA;
                 currentIndex++;
             }
+        }
+
+        public static int LengthInTextElements(this ReadOnlySpan<char> str)
+        {
+            var length = 0;
+
+            var slice = str;
+            while (!slice.IsEmpty)
+            {
+                var elementLength = char.IsAscii(slice[0])
+                    ? 1
+                    : StringInfo.GetNextTextElementLength(slice);
+
+                slice = slice[elementLength..];
+                length++;
+            }
+
+            Debug.Assert(length == new StringInfo(str.ToString()).LengthInTextElements);
+            return length;
+        }
+
+        public static int CopyToExcept<T>(this ReadOnlySpan<T> str, Span<T> destination, SearchValues<T> excludeChars) where T : IEquatable<T>
+        {
+            var firstIndex = str.IndexOfAny(excludeChars);
+            if (firstIndex == -1)
+            {
+                // No exclude chars, fallback to normal copy
+                str.CopyTo(destination);
+                return str.Length;
+            }
+
+            // Ensure destination is large enough
+            if (destination.Length < str.Length)
+            {
+                throw new ArgumentException("Destination is too short.", nameof(destination));
+            }
+
+            // Regular copy until first invalid char, then loop copy
+            str[..firstIndex].CopyTo(destination);
+            var skipped = 0;
+            for (var i = firstIndex; i < str.Length; i++)
+            {
+                if (excludeChars.Contains(str[i]))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                destination[i - skipped] = str[i];
+            }
+
+            return str.Length - skipped;
         }
     }
 }

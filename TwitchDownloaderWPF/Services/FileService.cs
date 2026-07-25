@@ -1,4 +1,3 @@
-using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.Versioning;
@@ -25,8 +24,7 @@ namespace TwitchDownloaderWPF.Services
             {
                 FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
                 Arguments = args,
-                UseShellExecute = true,
-                WorkingDirectory = directoryInfo.FullName
+                UseShellExecute = false
             });
         }
     }

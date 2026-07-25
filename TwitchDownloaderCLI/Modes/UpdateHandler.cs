@@ -1,12 +1,8 @@
-﻿using System;
-using System.Diagnostics.CodeAnalysis;
-using System.IO;
+﻿using System.Diagnostics.CodeAnalysis;
 using System.IO.Compression;
-using System.Net.Http;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using System.Xml;
 using TwitchDownloaderCLI.Models;
 using TwitchDownloaderCLI.Modes.Arguments;
@@ -258,6 +254,8 @@ namespace TwitchDownloaderCLI.Modes
 
                 foreach (var entry in archive.Entries)
                 {
+                    // ReSharper disable once MethodHasAsyncOverload
+                    // ExtractToFileAsync is extremely slow
                     entry.ExtractToFile(Path.Combine(destinationDir, entry.FullName), true);
                     extracted++;
 

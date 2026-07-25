@@ -1,15 +1,9 @@
-﻿using System;
-using System.Buffers;
-using System.Collections.Generic;
-using System.IO;
+﻿using System.Buffers;
 using System.IO.Compression;
-using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Threading;
-using System.Threading.Tasks;
 using TwitchDownloaderCore.Extensions;
 using TwitchDownloaderCore.Tools;
 using TwitchDownloaderCore.TwitchObjects;
@@ -40,17 +34,14 @@ namespace TwitchDownloaderCore.Chat
 
             ChatRoot returnChatRoot = new();
 
-            JsonDocument jsonDocument;
             JsonDocumentOptions deserializationOptions = new()
             {
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true
             };
 
-            await using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read))
-            {
-                jsonDocument = await GetJsonDocumentAsync(fs, filePath, deserializationOptions, cancellationToken);
-            }
+            await using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read);
+            using var jsonDocument = await GetJsonDocumentAsync(fs, filePath, deserializationOptions, cancellationToken);
 
             if (jsonDocument.RootElement.TryGetProperty("FileInfo", out JsonElement fileInfoElement))
             {

@@ -1,5 +1,3 @@
-using System;
-
 namespace TwitchDownloaderCore.Tools
 {
     public static class VideoSizeEstimator
@@ -26,6 +24,9 @@ namespace TwitchDownloaderCore.Tools
                 _ => $"{(float)sizeInBytes / ONE_GIBIBYTE:F1}GiB",
             };
         }
+
+        /// <returns>An estimate of the final video download size in bytes.</returns>
+        public static long EstimateVideoSize(int bandwidth, TimeSpan length) => EstimateVideoSize(bandwidth, TimeSpan.Zero, length);
 
         /// <returns>An estimate of the final video download size in bytes.</returns>
         public static long EstimateVideoSize(int bandwidth, TimeSpan startTime, TimeSpan endTime)

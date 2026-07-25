@@ -1,12 +1,8 @@
 ﻿using Microsoft.Win32;
-using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Net;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -259,7 +255,7 @@ namespace TwitchDownloaderWPF
             foreach (var item in comboQuality.Items.Cast<ComboBoxItem>())
             {
                 var quality = (IVideoQuality<M3U8.Stream>)item.Tag;
-                var bandwidth = quality.Item.StreamInfo.Bandwidth;
+                var bandwidth = quality.BitRate;
 
                 var sizeInBytes = VideoSizeEstimator.EstimateVideoSize(bandwidth, trimStart, trimEnd);
                 if (sizeInBytes == 0)

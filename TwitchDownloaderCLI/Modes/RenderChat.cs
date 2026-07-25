@@ -1,13 +1,11 @@
 ﻿using SkiaSharp;
-using System;
-using System.IO;
-using System.Threading;
 using TwitchDownloaderCLI.Modes.Arguments;
 using TwitchDownloaderCLI.Tools;
 using TwitchDownloaderCore;
 using TwitchDownloaderCore.Chat;
 using TwitchDownloaderCore.Interfaces;
 using TwitchDownloaderCore.Options;
+using TwitchDownloaderCore.TwitchObjects;
 
 namespace TwitchDownloaderCLI.Modes
 {
@@ -35,6 +33,7 @@ namespace TwitchDownloaderCLI.Modes
                 OutputFile = inputOptions.OutputFile,
                 BackgroundColor = SKColor.Parse(inputOptions.BackgroundColor),
                 AlternateBackgroundColor = SKColor.Parse(inputOptions.AlternateBackgroundColor),
+                HighlightUserColor = SKColor.Parse(inputOptions.HighlightUserColor),
                 MessageColor = SKColor.Parse(inputOptions.MessageColor),
                 ChatHeight = inputOptions.ChatHeight,
                 ChatWidth = inputOptions.ChatWidth,
@@ -48,7 +47,7 @@ namespace TwitchDownloaderCLI.Modes
                 OutlineSize = inputOptions.OutlineSize,
                 Font = inputOptions.Font,
                 FontSize = inputOptions.FontSize,
-                ChatBadgeMask = inputOptions.BadgeFilterMask,
+                ChatBadgeMask = (ChatBadgeType)inputOptions.BadgeFilterMask,
                 MessageFontStyle = inputOptions.MessageFontStyle.ToLower() switch
                 {
                     "normal" => SKFontStyle.Normal,
@@ -89,6 +88,7 @@ namespace TwitchDownloaderCLI.Modes
                 BadgeScale = inputOptions.ScaleBadge,
                 EmojiScale = inputOptions.ScaleEmoji,
                 AvatarScale = inputOptions.ScaleAvatar,
+                UsernameFontScale = inputOptions.ScaleUsername,
                 VerticalSpacingScale = inputOptions.ScaleVertical,
                 SidePaddingScale = inputOptions.ScaleLeft,
                 SectionHeightScale = inputOptions.ScaleSectionHeight,
@@ -129,6 +129,12 @@ namespace TwitchDownloaderCLI.Modes
             if (inputOptions.BannedWordsString != "")
             {
                 renderOptions.BannedWordsArray = inputOptions.BannedWordsString.Split(',',
+                    StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            }
+
+            if (inputOptions.HighlightUsersString != "")
+            {
+                renderOptions.HighlightUsersArray = inputOptions.HighlightUsersString.Split(',',
                     StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             }
 

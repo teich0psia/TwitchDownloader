@@ -6,10 +6,11 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Authors>Lewis Pardo</Authors>
-    <Version>1.56.3</Version>
+    <Version>1.56.5</Version>
     <Platforms>AnyCPU;x64</Platforms>
     <LangVersion>default</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
     <!--TODO: <Nullable>enable</Nullable> once we have required keyword-->
   </PropertyGroup>
 
@@ -21,20 +22,17 @@
     <EmbeddedResource Include="Resources\Inter-Bold.ttf" />
     <EmbeddedResource Include="Resources\Inter-BoldItalic.ttf" />
     <EmbeddedResource Include="Resources\chat-template.html" />
-    <EmbeddedResource Include="Resources\noto-emoji-2.038.zip" />
     <None Include="Resources\TD-License" Visible="false" />
     <EmbeddedResource Include="Resources\THIRD-PARTY-LICENSES.txt" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="HarfBuzzSharp" Version="8.3.1.2" />
-    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="8.3.1.2" />
+    <PackageReference Include="HarfBuzzSharp" Version="14.2.1.1" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="14.2.1.1" />
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
     <PackageReference Include="SkiaSharp.HarfBuzz" Version="2.88.9" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="2.88.9" />
     <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="2.88.9" />
-    <PackageReference Include="System.Text.Json" Version="10.0.2" />
-    <PackageReference Include="Unicode.net" Version="2.0.0" />
   </ItemGroup>
 
   <ItemGroup>

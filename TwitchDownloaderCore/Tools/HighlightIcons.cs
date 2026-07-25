@@ -1,7 +1,4 @@
 ﻿using SkiaSharp;
-using System;
-using System.Collections.Generic;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using TwitchDownloaderCore.Models;
@@ -52,11 +49,14 @@ namespace TwitchDownloaderCore.Tools
         [GeneratedRegex("""^((?:\w+ )?subscribed (?:with Prime|at Tier \d)\. They've subscribed for \d{1,3} months(?:, currently on a \d{1,3} month streak)?! )(.+)$""")]
         private static partial Regex SubMessageRegex { get; }
 
-        [GeneratedRegex("""^An anonymous user (?:gifted a|is gifting \d{1,4}) Tier \d""")]
-        private static partial Regex GiftAnonymousRegex {get;}
+        [GeneratedRegex(@"(?<= (?:Prime|Tier \d) sub to a )(?:Prime|Tier \d)")]
+        private static partial Regex SubConversionMessageRegex { get; }
 
-        [GeneratedRegex("""^((?:\w+ )?watched \d+ consecutive streams this month and sparked a watch streak! )(.+)$""")]
-        private static partial Regex WatchStreakRegex {get;}
+        [GeneratedRegex("""^An anonymous user (?:gifted a|is gifting \d{1,4}) Tier \d""")]
+        private static partial Regex GiftAnonymousRegex { get; }
+
+        [GeneratedRegex("""^((?:\w+ )?watched \d+ consecutive streams (?:this month )?and sparked a watch streak! )(.+)$""")]
+        private static partial Regex WatchStreakRegex { get; }
 
         [GeneratedRegex("""^We added \d+ Gift Subs (?:AND \d+ Bonus Gift Subs )?to """)]
         private static partial Regex SubtemberRegex { get; }
@@ -130,7 +130,7 @@ namespace TwitchDownloaderCore.Tools
                 if (bodyWithoutName.StartsWith(" is paying forward the Gift they got from"))
                     return HighlightType.PayingForward;
 
-                if (bodyWithoutName.Contains(" consecutive streams this month and sparked a watch streak! ", StringComparison.Ordinal))
+                if (bodyWithoutName.Contains(" consecutive streams ", StringComparison.Ordinal) && bodyWithoutName.Contains(" and sparked a watch streak! ", StringComparison.Ordinal))
                     return HighlightType.WatchStreak;
 
                 if (bodyWithoutName.StartsWith(": Donated ") && bodyWithoutName[10..].Contains(" to support ", StringComparison.Ordinal))
@@ -142,7 +142,7 @@ namespace TwitchDownloaderCore.Tools
                 if (bodyWithoutName.StartsWith(" converted from a"))
                 {
                     var slice = bodyWithoutName[17..];
-                    foreach (var match in Regex.EnumerateMatches(slice, @"(?<= (?:Prime|Tier \d) sub to a )(?:Prime|Tier \d)"))
+                    foreach (var match in SubConversionMessageRegex.EnumerateMatches(slice))
                     {
                         return slice.Slice(match.Index, match.Length) switch
                         {
@@ -237,7 +237,7 @@ namespace TwitchDownloaderCore.Tools
 
             var newSize = (int)FinalIconSize;
             var imageInfo = new SKImageInfo(newSize, newSize);
-            var resizedBitmap = tempBitmap.Resize(imageInfo, SKFilterQuality.High);
+            using var resizedBitmap = tempBitmap.Resize(imageInfo, SKFilterQuality.High);
             tempBitmap.Dispose();
 
             resizedBitmap.SetImmutable();
@@ -376,6 +376,7 @@ namespace TwitchDownloaderCore.Tools
             customMessageComment.message.fragments.RemoveAt(0);
             return (streakMessageComment, customMessageComment);
         }
+
 #region ImplementIDisposable
 
         public void Dispose()

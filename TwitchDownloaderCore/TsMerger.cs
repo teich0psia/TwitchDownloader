@@ -1,8 +1,4 @@
-﻿using System.Collections.Generic;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
-using TwitchDownloaderCore.Interfaces;
+﻿using TwitchDownloaderCore.Interfaces;
 using TwitchDownloaderCore.Options;
 using TwitchDownloaderCore.Tools;
 
@@ -54,7 +50,7 @@ namespace TwitchDownloaderCore
             await using (var fs = File.Open(mergeOptions.InputFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             {
                 using var sr = new StreamReader(fs);
-                while (await sr.ReadLineAsync() is { } line)
+                while (await sr.ReadLineAsync(cancellationToken) is { } line)
                 {
                     if (string.IsNullOrWhiteSpace(line)) continue;
 
@@ -133,15 +129,11 @@ namespace TwitchDownloaderCore
 
         private async Task CombineVideoParts(IReadOnlyCollection<string> fileList, FileInfo outputFileInfo, FileStream outputStream, CancellationToken cancellationToken)
         {
-            DriveInfo outputDrive = DriveHelper.GetOutputDrive(outputFileInfo.FullName);
-
             int partCount = fileList.Count;
             int doneCount = 0;
 
             foreach (var partFile in fileList)
             {
-                await DriveHelper.WaitForDrive(outputDrive, _progress, cancellationToken);
-
                 await using (var fs = File.Open(partFile, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     await fs.CopyToAsync(outputStream, cancellationToken).ConfigureAwait(false);

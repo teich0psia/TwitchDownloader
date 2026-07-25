@@ -1,13 +1,9 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using Spectre.Console;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Linq;
 using System.Text;
 using System.Text.Json;
-using System.Threading.Tasks;
 using System.Web;
-using Spectre.Console;
 using TwitchDownloaderCLI.Models;
 using TwitchDownloaderCLI.Modes.Arguments;
 using TwitchDownloaderCLI.Tools;
@@ -92,7 +88,7 @@ namespace TwitchDownloaderCLI.Modes
                 throw new NullReferenceException("Insufficient access to VOD, OAuth may be required.");
             }
 
-            var chapters = await TwitchHelper.GetOrGenerateVideoChapters(videoId, videoInfo.data.video);
+            var chapters = await TwitchHelper.GetOrGenerateVideoChapters(videoId, videoInfo.data.video, progress);
 
             return (videoInfo, chapters, playlistString);
         }
@@ -121,7 +117,7 @@ namespace TwitchDownloaderCLI.Modes
                 .Title(infoTableTitle)
                 .AddColumn(new TableColumn("Key"))
                 .AddColumn(new TableColumn("Value"))
-                .AddRow(new Markup("Streamer"), GetUserNameMarkup(infoVideo.owner?.displayName, infoVideo.owner?.login, DEFAULT_STRING))
+                .AddRow(new Markup("Streamer"), GetUserNameParagraph(infoVideo.owner?.displayName, infoVideo.owner?.login, DEFAULT_STRING))
                 .AddRow("Title", Markup.Escape(infoVideo.title))
                 .AddRow("Length", StringifyTimestamp(TimeSpan.FromSeconds(infoVideo.lengthSeconds)))
                 .AddRow("Category", Markup.Escape(infoVideo.game?.displayName ?? DEFAULT_STRING))
@@ -139,7 +135,7 @@ namespace TwitchDownloaderCLI.Modes
                 .AddColumn(new TableColumn("FPS").RightAligned())
                 .AddColumn(new TableColumn("Codecs").RightAligned());
 
-            var hasBitrate = qualities.Any(x => x.Item.StreamInfo.Bandwidth != 0);
+            var hasBitrate = qualities.Any(x => x.BitRate != 0);
             if (hasBitrate)
             {
                 streamTable
@@ -159,8 +155,8 @@ namespace TwitchDownloaderCLI.Modes
                 if (hasBitrate)
                 {
                     var videoLength = TimeSpan.FromSeconds(infoVideo.lengthSeconds);
-                    var bitrate = streamInfo.Bandwidth.StringifyOrDefault(x => $"{x / 1000}kbps", DEFAULT_STRING);
-                    var fileSize = streamInfo.Bandwidth.StringifyOrDefault(x => $"~{VideoSizeEstimator.StringifyByteCount(VideoSizeEstimator.EstimateVideoSize(x, TimeSpan.Zero, videoLength))}", DEFAULT_STRING);
+                    var bitrate = quality.BitRate.StringifyOrDefault(x => $"{x / 1000}kbps", DEFAULT_STRING);
+                    var fileSize = quality.BitRate.StringifyOrDefault(x => $"~{VideoSizeEstimator.StringifyByteCount(VideoSizeEstimator.EstimateVideoSize(x, TimeSpan.Zero, videoLength))}", DEFAULT_STRING);
                     streamTable.AddRow(name, resolution, fps, codecs, bitrate, fileSize);
                 }
                 else
@@ -269,16 +265,17 @@ namespace TwitchDownloaderCLI.Modes
         {
             const string DEFAULT_STRING = "-";
             var infoClip = clipRenderStatus.data.clip;
+            var qualities = VideoQualities.FromClip(infoClip);
 
             var infoTableTitle = new TableTitle("Clip Info");
             var infoTable = new Table()
                 .Title(infoTableTitle)
                 .AddColumn(new TableColumn("Key"))
                 .AddColumn(new TableColumn("Value"))
-                .AddRow(new Markup("Streamer"), GetUserNameMarkup(infoClip.broadcaster?.displayName, infoClip.broadcaster?.login, DEFAULT_STRING))
+                .AddRow(new Markup("Streamer"), GetUserNameParagraph(infoClip.broadcaster?.displayName, infoClip.broadcaster?.login, DEFAULT_STRING))
                 .AddRow("Title", Markup.Escape(infoClip.title))
                 .AddRow("Length", StringifyTimestamp(TimeSpan.FromSeconds(infoClip.durationSeconds)))
-                .AddRow(new Markup("Clipped by"), GetUserNameMarkup(infoClip.curator?.displayName, infoClip.curator?.login, DEFAULT_STRING))
+                .AddRow(new Markup("Clipped by"), GetUserNameParagraph(infoClip.curator?.displayName, infoClip.curator?.login, DEFAULT_STRING))
                 .AddRow("Category", Markup.Escape(infoClip.game?.displayName ?? DEFAULT_STRING))
                 .AddRow("Views", infoClip.viewCount.ToString("N0", CultureInfo.CurrentCulture))
                 .AddRow("Created at", $"{infoClip.createdAt.ToUniversalTime():yyyy-MM-dd hh:mm:ss} UTC");
@@ -300,14 +297,31 @@ namespace TwitchDownloaderCLI.Modes
                 .AddColumn(new TableColumn("Resolution"))
                 .AddColumn(new TableColumn("FPS").RightAligned());
 
-            var clipQualities = VideoQualities.FromClip(clipRenderStatus.data.clip);
-            foreach (var quality in clipQualities.Qualities)
+            var hasBitrate = qualities.Any(x => x.BitRate != 0);
+            if (hasBitrate)
+            {
+                qualityTable
+                    .AddColumn(new TableColumn("Bitrate").RightAligned())
+                    .AddColumn(new TableColumn("File size").RightAligned());
+            }
+
+            foreach (var quality in qualities.Qualities)
             {
                 var name = quality.Name;
                 var resolution = quality.Resolution.HasWidth ? quality.Resolution.ToString() : quality.Resolution.Height.ToString();
                 var fps = quality.Framerate.StringifyOrDefault(x => $"{x:F0}", DEFAULT_STRING);
 
-                qualityTable.AddRow(name, resolution, fps);
+                if (hasBitrate)
+                {
+                    var videoLength = TimeSpan.FromSeconds(infoClip.durationSeconds);
+                    var bitrate = quality.BitRate.StringifyOrDefault(x => $"{x / 1000}kbps", DEFAULT_STRING);
+                    var fileSize = quality.BitRate.StringifyOrDefault(x => $"~{VideoSizeEstimator.StringifyByteCount(VideoSizeEstimator.EstimateVideoSize(x, TimeSpan.Zero, videoLength))}", DEFAULT_STRING);
+                    qualityTable.AddRow(name, resolution, fps, bitrate, fileSize);
+                }
+                else
+                {
+                    qualityTable.AddRow(name, resolution, fps);
+                }
             }
 
             AnsiConsole.Write(qualityTable);
@@ -333,7 +347,7 @@ namespace TwitchDownloaderCLI.Modes
                 .Select(x =>
                     new M3U8.Stream(
                         new M3U8.Stream.ExtMediaInfo(M3U8.Stream.ExtMediaInfo.MediaType.Video, x.Item.quality, x.Name, true, true),
-                        new M3U8.Stream.ExtStreamInfo(default, default, default, x.Resolution, x.Item.quality, x.Framerate),
+                        new M3U8.Stream.ExtStreamInfo(0, x.BitRate, x.Item.codecs?.Split(','), x.Resolution, x.Item.quality, x.Framerate),
                         $"{x.Item.sourceURL}?sig={clip.playbackAccessToken.signature}&token={HttpUtility.UrlEncode(clip.playbackAccessToken.value)}"
                     ))
                 .ToArray();
@@ -393,24 +407,24 @@ namespace TwitchDownloaderCLI.Modes
             };
         }
 
-        private static Markup GetUserNameMarkup([AllowNull] string displayName, [AllowNull] string login, string @default)
+        private static Paragraph GetUserNameParagraph([AllowNull] string displayName, [AllowNull] string login, string @default)
         {
             if (string.IsNullOrWhiteSpace(displayName))
             {
-                return string.IsNullOrWhiteSpace(login) ? new Markup(@default) : new Markup(login, Style.Plain.Link($"https://twitch.tv/{login}"));
+                return string.IsNullOrWhiteSpace(login) ? new Paragraph(@default) : new Paragraph(login, link: new Link($"https://twitch.tv/{login}"));
             }
 
             if (string.IsNullOrWhiteSpace(login))
             {
-                return new Markup(displayName);
+                return new Paragraph(displayName);
             }
 
             if (displayName.All(char.IsAscii))
             {
-                return new Markup(displayName, Style.Plain.Link($"https://twitch.tv/{login}"));
+                return new Paragraph(displayName, link: new Link($"https://twitch.tv/{login}"));
             }
 
-            return new Markup($"{displayName} ({login})", Style.Plain.Link($"https://twitch.tv/{login}"));
+            return new Paragraph($"{displayName} ({login})", link: new Link($"https://twitch.tv/{login}"));
         }
 
         // cmd.exe only supports chars from codepage 437, so the default console encoding on Windows is codepage 437 instead of UTF-8

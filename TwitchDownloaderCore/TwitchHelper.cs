@@ -2,19 +2,17 @@ using SkiaSharp;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.IO;
 using System.IO.Compression;
-using System.Linq;
 using System.Net;
-using System.Net.Http;
 using System.Net.Http.Json;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using System.Threading;
-using System.Threading.Tasks;
 using TwitchDownloaderCore.Chat;
 using TwitchDownloaderCore.Extensions;
 using TwitchDownloaderCore.Interfaces;
@@ -25,11 +23,18 @@ using TwitchDownloaderCore.TwitchObjects.Gql;
 
 namespace TwitchDownloaderCore
 {
-    public static class TwitchHelper
+    public static partial class TwitchHelper
     {
         private static readonly HttpClient httpClient = new()
         {
             Timeout = TimeSpan.FromSeconds(60)
+        };
+
+        private static readonly JsonSerializerOptions JsonSerializerOptions = new()
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            NumberHandling = JsonNumberHandling.AllowReadingFromString,
+            AllowTrailingCommas = true
         };
 
         private static readonly string[] BttvZeroWidth = ["SoSnowy", "IceCold", "SantaHat", "TopHat", "ReinDeer", "CandyCane", "cvMask", "cvHazmat"];
@@ -166,7 +171,7 @@ namespace TwitchDownloaderCore
             {
                 RequestUri = new Uri("https://gql.twitch.tv/gql"),
                 Method = HttpMethod.Post,
-                Content = new StringContent("{\"operationName\":\"ShareClipRenderStatus\",\"variables\":{\"slug\":\"" + clipId + "\"},\"extensions\":{\"persistedQuery\":{\"version\":1,\"sha256Hash\":\"761bc03a4b100ec4f73fa78a5011847bb8ad7693d223d055fd013f79390acd41\"}}}", Encoding.UTF8, "application/json")
+                Content = new StringContent("{\"operationName\":\"ShareClipRenderStatus\",\"variables\":{\"slug\":\"" + clipId + "\"},\"extensions\":{\"persistedQuery\":{\"version\":1,\"sha256Hash\":\"66038e29eb00d8fd115b0ce1a1382dd9d41168739b08bc87dc042af6a730541f\"}}}", Encoding.UTF8, "application/json")
             };
             request.Headers.Add("Client-ID", "kimne78kx3ncx6brgo4mv6wki5h1ko");
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
@@ -212,7 +217,8 @@ namespace TwitchDownloaderCore
             return await response.Content.ReadFromJsonAsync<GqlClipSearchResponse>();
         }
 
-        public static async Task<EmoteResponse> GetThirdPartyEmotesMetadata(int streamerId, bool getBttv, bool getFfz, bool getStv, bool allowUnlistedEmotes, ITaskLogger logger, CancellationToken cancellationToken = default)
+        public static async Task<EmoteResponse> GetThirdPartyEmotesMetadata(int streamerId, bool getBttv, bool getFfz, bool getStv, bool allowUnlistedEmotes, string cacheFolder, bool offline, ITaskLogger logger,
+            CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -222,12 +228,18 @@ namespace TwitchDownloaderCore
             {
                 try
                 {
-                    emoteResponse.BTTV = await GetBttvEmotesMetadata(streamerId, cancellationToken);
+                    if (!offline)
+                    {
+                        emoteResponse.BTTV = await GetBttvEmotesMetadata(streamerId, cancellationToken);
+                    }
                 }
                 catch (Exception ex)
                 {
                     LogProviderException(ex, "BetterTTV", logger);
                 }
+
+                var bttvDir = new DirectoryInfo(Path.Combine(cacheFolder, "bttv"));
+                await RefreshOrLoadProviderMetadata(emoteResponse.BTTV, bttvDir, "BetterTTV", streamerId, offline, logger, cancellationToken);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -236,12 +248,18 @@ namespace TwitchDownloaderCore
             {
                 try
                 {
-                    emoteResponse.FFZ = await GetFfzEmotesMetadata(streamerId, cancellationToken);
+                    if (!offline)
+                    {
+                        emoteResponse.FFZ = await GetFfzEmotesMetadata(streamerId, cancellationToken);
+                    }
                 }
                 catch (Exception ex)
                 {
                     LogProviderException(ex, "FFZ", logger);
                 }
+
+                var ffzDir = new DirectoryInfo(Path.Combine(cacheFolder, "ffz"));
+                await RefreshOrLoadProviderMetadata(emoteResponse.FFZ, ffzDir, "FFZ", streamerId, offline, logger, cancellationToken);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -250,12 +268,18 @@ namespace TwitchDownloaderCore
             {
                 try
                 {
-                    emoteResponse.STV = await GetStvEmotesMetadata(streamerId, allowUnlistedEmotes, logger, cancellationToken);
+                    if (!offline)
+                    {
+                        emoteResponse.STV = await GetStvEmotesMetadata(streamerId, allowUnlistedEmotes, logger, cancellationToken);
+                    }
                 }
                 catch (Exception ex)
                 {
                     LogProviderException(ex, "7TV", logger);
                 }
+
+                var stvDir = new DirectoryInfo(Path.Combine(cacheFolder, "stv"));
+                await RefreshOrLoadProviderMetadata(emoteResponse.FFZ, stvDir, "7TV", streamerId, offline, logger, cancellationToken);
             }
 
             return emoteResponse;
@@ -424,6 +448,60 @@ namespace TwitchDownloaderCore
             return returnList;
         }
 
+        /// <summary>
+        /// Persists fresh metadata to disk so future sessions can fall back to it when the API is temporarily unavailable.
+        /// </summary>
+        private static async Task RefreshOrLoadProviderMetadata(List<EmoteResponseItem> emotes, DirectoryInfo cacheFolder, string providerName, int streamerId, bool offline, ITaskLogger logger, CancellationToken ct)
+        {
+            var cacheFile = new FileInfo(Path.Combine(cacheFolder.FullName, $"emotes_{streamerId}.json.gz"));
+
+            if (emotes is { Count: > 0 })
+            {
+                // Persist fresh metadata so future sessions can fall back to it.
+                try
+                {
+                    if (!cacheFolder.Exists)
+                        CreateDirectory(cacheFolder.FullName);
+
+                    await using var fs = cacheFile.OpenWrite();
+                    await using var gs = new GZipStream(fs, CompressionLevel.SmallestSize);
+                    await JsonSerializer.SerializeAsync(gs, emotes, JsonSerializerOptions, ct);
+                }
+                catch { /* best-effort - never block rendering on a metadata write failure */ }
+
+                return;
+            }
+
+            // API failed - try falling back to a previously cached emote list.
+            try
+            {
+                if (!cacheFile.Exists)
+                    return;
+
+                var timeSinceLastWrite = DateTime.UtcNow - cacheFile.LastWriteTimeUtc;
+                var maxAge = TimeSpan.FromHours(48);
+                if (timeSinceLastWrite > maxAge)
+                    return;
+
+                await using var fs = cacheFile.OpenRead();
+                await using var gs = new GZipStream(fs, CompressionMode.Decompress);
+                var cached = await JsonSerializer.DeserializeAsync<EmoteResponseItem[]>(gs, JsonSerializerOptions, ct);
+                if (cached is { Length: > 0 })
+                {
+                    var ageHours = timeSinceLastWrite.TotalHours;
+                    if (offline)
+                        logger.LogInfo($"Using cached {providerName} emote list from {ageHours:F1}h ago ({cached.Length} emotes).");
+                    else
+                        logger.LogInfo($"{providerName} API unavailable. Using cached emote list from {ageHours:F1}h ago ({cached.Length} emotes).");
+                    emotes.AddRange(cached);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"Failed to load cached {providerName} emote metadata: {ex.Message}");
+            }
+        }
+
         public static async Task<List<TwitchEmote>> GetThirdPartyEmotes(List<Comment> comments, int streamerId, string cacheFolder, ITaskLogger logger, EmbeddedData embeddedData = null, bool bttv = true, bool ffz = true, bool stv = true, bool allowUnlistedEmotes = true, bool offline = false, CancellationToken cancellationToken = default)
         {
             // No 3rd party emotes are wanted
@@ -459,23 +537,17 @@ namespace TwitchDownloaderCore
                 }
             }
 
-            // Directly return if we are in offline, no need for a network request
-            if (offline)
-            {
-                return emotes.Values.ToList();
-            }
+            EmoteResponse emoteDataResponse = await GetThirdPartyEmotesMetadata(streamerId, bttv, ffz, stv, allowUnlistedEmotes, cacheFolder, offline, logger, cancellationToken);
 
             DirectoryInfo bttvFolder = new DirectoryInfo(Path.Combine(cacheFolder, "bttv"));
             DirectoryInfo ffzFolder = new DirectoryInfo(Path.Combine(cacheFolder, "ffz"));
             DirectoryInfo stvFolder = new DirectoryInfo(Path.Combine(cacheFolder, "stv"));
 
-            EmoteResponse emoteDataResponse = await GetThirdPartyEmotesMetadata(streamerId, bttv, ffz, stv, allowUnlistedEmotes, logger, cancellationToken);
-
             if (bttv)
             {
                 try
                 {
-                    await FetchEmoteImages(comments, emoteDataResponse.BTTV, emotes, bttvFolder, logger, cancellationToken);
+                    await FetchEmoteImages(comments, emoteDataResponse.BTTV, emotes, bttvFolder, "BetterTTV", offline, logger, cancellationToken);
                 }
                 catch (Exception ex)
                 {
@@ -487,7 +559,7 @@ namespace TwitchDownloaderCore
             {
                 try
                 {
-                    await FetchEmoteImages(comments, emoteDataResponse.FFZ, emotes, ffzFolder, logger, cancellationToken);
+                    await FetchEmoteImages(comments, emoteDataResponse.FFZ, emotes, ffzFolder, "FFZ", offline, logger, cancellationToken);
                 }
                 catch (Exception ex)
                 {
@@ -499,7 +571,7 @@ namespace TwitchDownloaderCore
             {
                 try
                 {
-                    await FetchEmoteImages(comments, emoteDataResponse.STV, emotes, stvFolder, logger, cancellationToken);
+                    await FetchEmoteImages(comments, emoteDataResponse.STV, emotes, stvFolder, "7TV", offline, logger, cancellationToken);
                 }
                 catch (Exception ex)
                 {
@@ -510,7 +582,7 @@ namespace TwitchDownloaderCore
             return emotes.Values.ToList();
 
             static async Task FetchEmoteImages([AllowNull] IEnumerable<Comment> comments, IEnumerable<EmoteResponseItem> emoteResponse, Dictionary<string, TwitchEmote> emotes,
-                DirectoryInfo cacheFolder, ITaskLogger logger, CancellationToken cancellationToken)
+                DirectoryInfo cacheFolder, string providerName, bool offline, ITaskLogger logger, CancellationToken cancellationToken)
             {
                 if (!cacheFolder.Exists)
                     cacheFolder = CreateDirectory(cacheFolder.FullName);
@@ -529,13 +601,16 @@ namespace TwitchDownloaderCore
                         select emote;
                 }
 
+                int fromCache = 0, fromDownload = 0;
                 foreach (var emote in emoteResponseQuery)
                 {
                     var emoteUrl = emote.ImageUrl.Replace("[scale]", "2");
+                    var expectedCachePath = Path.Combine(cacheFolder.FullName, $"{emote.Id}_2.{emote.ImageType}");
+                    var wasInCache = File.Exists(expectedCachePath);
 
                     try
                     {
-                        var (bytes, codec) = await GetImage(cacheFolder, emoteUrl, emote.Id, 2, emote.ImageType, false, logger, cancellationToken);
+                        var (bytes, codec) = await GetImage(cacheFolder, emoteUrl, emote.Id, 2, emote.ImageType, offline, logger, cancellationToken);
                         if (bytes is null)
                         {
                             continue;
@@ -548,11 +623,25 @@ namespace TwitchDownloaderCore
                             // Should never occur, but just in case
                             newEmote.Dispose();
                         }
+                        else if (wasInCache)
+                        {
+                            fromCache++;
+                        }
+                        else
+                        {
+                            fromDownload++;
+                        }
                     }
                     catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
                     {
                         logger.LogWarning($"Got {(int)ex.StatusCode}: {ex.StatusCode} when fetching {emote.Code} ({emoteUrl}).");
                     }
+                }
+
+                var total = fromCache + fromDownload;
+                if (total > 0)
+                {
+                    logger.LogInfo($"Loaded {total} {providerName} emotes from cache/download - {fromCache} cached, {fromDownload} newly downloaded.");
                 }
             }
 
@@ -827,7 +916,9 @@ namespace TwitchDownloaderCore
                     await using var archive = await ZipFile.OpenReadAsync(emojiZipPath, cancellationToken);
                     var emojiAssetsPath = emojiVendor.AssetPath();
                     var emojis = archive.Entries
-                        .Where(x => !string.IsNullOrWhiteSpace(x.Name) && Path.GetDirectoryName(x.FullName) == emojiAssetsPath);
+                        .Where(x => !string.IsNullOrWhiteSpace(x.Name)
+                                    && Path.GetDirectoryName(x.FullName) is { } dir
+                                    && dir.EndsWith(emojiAssetsPath));
 
                     foreach (var emoji in emojis)
                     {
@@ -838,7 +929,9 @@ namespace TwitchDownloaderCore
                         {
                             try
                             {
-                                await emoji.ExtractToFileAsync(filePath, cancellationToken);
+                                // ReSharper disable once MethodHasAsyncOverloadWithCancellation
+                                // ExtractToFileAsync is extremely slow
+                                emoji.ExtractToFile(filePath);
                             }
                             catch { /* Being written by a parallel process? */ }
                         }
@@ -1167,6 +1260,9 @@ namespace TwitchDownloaderCore
             return fileSystemInfo;
         }
 
+        [GeneratedRegex(@"\d+_\d+$", RegexOptions.RightToLeft)]
+        private static partial Regex VideoFolderRegex { get; }
+
         /// <summary>
         /// Cleans up any unmanaged cache files from previous runs that were interrupted before cleaning up
         /// </summary>
@@ -1183,14 +1279,12 @@ namespace TwitchDownloaderCore
                 return;
             }
 
-            var videoFolderRegex = new Regex(@"\d+_\d+$", RegexOptions.RightToLeft);
             var allCacheDirectories = Directory.GetDirectories(cacheFolder);
 
-            var oldVideoCaches = (from directory in allCacheDirectories
-                    where videoFolderRegex.IsMatch(directory)
-                    let directoryInfo = new DirectoryInfo(directory)
-                    where DateTime.UtcNow.Ticks - directoryInfo.LastWriteTimeUtc.Ticks > TimeSpan.TicksPerDay * 7
-                    select directoryInfo)
+            var oldVideoCaches = allCacheDirectories
+                .Where(directory => VideoFolderRegex.IsMatch(directory))
+                .Select(directory => new DirectoryInfo(directory))
+                .Where(directoryInfo => DateTime.UtcNow.Ticks - directoryInfo.LastWriteTimeUtc.Ticks > TimeSpan.TicksPerDay * 7)
                 .ToArray();
 
             if (oldVideoCaches.Length == 0)
@@ -1330,7 +1424,8 @@ namespace TwitchDownloaderCore
             response.EnsureSuccessStatusCode();
 
             var chapterResponse = await response.Content.ReadFromJsonAsync<GqlVideoChapterResponse>();
-            chapterResponse.data.video.moments ??= new VideoMomentConnection { edges = new List<VideoMomentEdge>() };
+            chapterResponse.data.video ??= new ChapterVideo { id = videoId.ToString() };
+            chapterResponse.data.video.moments ??= new VideoMomentConnection { edges = [] };
 
             // For some reason durations can be negative sometimes
             foreach (var edge in chapterResponse.data.video.moments.edges)
@@ -1350,9 +1445,32 @@ namespace TwitchDownloaderCore
             return chapterResponse;
         }
 
-        public static async Task<GqlVideoChapterResponse> GetOrGenerateVideoChapters(long videoId, VideoInfo videoInfo)
+        public static async Task<GqlVideoChapterResponse> GetOrGenerateVideoChapters(long videoId, VideoInfo videoInfo, ITaskLogger logger)
         {
-            var chapterResponse = await GetVideoChapters(videoId);
+            GqlVideoChapterResponse chapterResponse;
+            try
+            {
+                chapterResponse = await GetVideoChapters(videoId);
+            }
+            catch (NullReferenceException ex)
+            {
+                logger.LogError($"Null object reference while fetching chapters: {ex.StackTrace}");
+
+                chapterResponse = new GqlVideoChapterResponse
+                {
+                    data = new ChapterData
+                    {
+                        video = new ChapterVideo
+                        {
+                            id = videoId.ToString(),
+                            moments = new VideoMomentConnection
+                            {
+                                edges = []
+                            }
+                        }
+                    }
+                };
+            }
 
             // Video has only 1 chapter, generate a bogus video chapter with the information we have available.
             if (chapterResponse.data.video.moments.edges.Count == 0)
