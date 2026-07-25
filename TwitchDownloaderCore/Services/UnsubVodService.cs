@@ -147,7 +147,7 @@ namespace TwitchDownloaderCore.Services
 
                 if (quality.Key == "audio_only")
                 {
-                    playlistBuilder.AppendLine($"#EXT-X-STREAM-INF:BANDWIDTH={qualityInfo.Bandwidth},CODECS=\"mp4a.40.2\",NAME=\"Audio Only\"");
+                    playlistBuilder.AppendLine($"#EXT-X-STREAM-INF:BANDWIDTH={qualityInfo.Bandwidth},CODECS=\"mp4a.40.2\",VIDEO=\"audio_only\",NAME=\"Audio Only\"");
                 }
                 else
                 {

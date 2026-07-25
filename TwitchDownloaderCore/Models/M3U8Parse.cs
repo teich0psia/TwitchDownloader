@@ -478,7 +478,7 @@ namespace TwitchDownloaderCore.Models
                     } while (true);
 
                     // Sometimes Twitch's M3U8 response lacks a Framerate value, among other things. We can just guess the framerate using the Video value.
-                    if (streamInfo.Framerate == 0 && FramerateRegex.IsMatch(streamInfo.Video))
+                    if (streamInfo.Framerate == 0 && streamInfo.Video is not null && FramerateRegex.IsMatch(streamInfo.Video))
                     {
                         var index = streamInfo.Video.LastIndexOf('p');
                         streamInfo.Framerate = int.Parse(streamInfo.Video.AsSpan(index + 1));

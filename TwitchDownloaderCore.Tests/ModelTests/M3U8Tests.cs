@@ -338,6 +338,7 @@ namespace TwitchDownloaderCore.Tests.ModelTests
         [Theory]
         [InlineData("#EXT-X-STREAM-INF:BANDWIDTH=5898203,CODECS=\"avc1.64002A,mp4a.40.2\",RESOLUTION=1920x1080,VIDEO=\"chunked\",FRAME-RATE=59.995", 5898203, new[] { "avc1.64002A", "mp4a.40.2" }, 1920, 1080, "chunked", 59.995)]
         [InlineData("#EXT-X-STREAM-INF:BANDWIDTH=3443956,CODECS=\"avc1.4D0020,mp4a.40.2\",RESOLUTION=1280x720,VIDEO=\"720p60\",FRAME-RATE=59.995", 3443956, new[] { "avc1.4D0020", "mp4a.40.2" }, 1280, 720, "720p60", 59.995)]
+        [InlineData("#EXT-X-STREAM-INF:BANDWIDTH=3443956,CODECS=\"avc1.4D0020,mp4a.40.2\",RESOLUTION=1280x720,VIDEO=\"720p60\"", 3443956, new[] { "avc1.4D0020", "mp4a.40.2" }, 1280, 720, "720p60", 60)]
         [InlineData("#EXT-X-STREAM-INF:BANDWIDTH=1454397,CODECS=\"avc1.4D001F,mp4a.40.2\",RESOLUTION=852x480,VIDEO=\"480p30\",FRAME-RATE=29.998", 1454397, new[] { "avc1.4D001F", "mp4a.40.2" }, 852, 480, "480p30", 29.998)]
         [InlineData("#EXT-X-STREAM-INF:BANDWIDTH=220328,CODECS=\"mp4a.40.2\",VIDEO=\"audio_only\"", 220328, new[] { "mp4a.40.2" }, 0, 0, "audio_only", 0)]
         [InlineData("#EXT-X-STREAM-INF:BANDWIDTH=708016,CODECS=\"avc1.4D001E,mp4a.40.2\",RESOLUTION=640x360,VIDEO=\"360p30\",FRAME-RATE=29.998", 708016, new[] { "avc1.4D001E", "mp4a.40.2" }, 640, 360, "360p30", 29.998)]
@@ -351,6 +352,20 @@ namespace TwitchDownloaderCore.Tests.ModelTests
             Assert.Equal((videoWidth, videoHeight), streamInfo.Resolution);
             Assert.Equal(video, streamInfo.Video);
             Assert.Equal(framerate, streamInfo.Framerate);
+        }
+
+        [Fact]
+        public void CorrectlyParsesAudioOnlyStreamInfoWithoutVideoOrFramerate()
+        {
+            const string STREAM_INFO = "#EXT-X-STREAM-INF:BANDWIDTH=160000,CODECS=\"mp4a.40.2\",NAME=\"Audio Only\"";
+
+            var streamInfo = M3U8.Stream.ExtStreamInfo.Parse(STREAM_INFO);
+
+            Assert.Equal(160000, streamInfo.Bandwidth);
+            Assert.Equal(["mp4a.40.2"], streamInfo.Codecs);
+            Assert.Equal((0u, 0u), streamInfo.Resolution);
+            Assert.Null(streamInfo.Video);
+            Assert.Equal(0m, streamInfo.Framerate);
         }
 
         [Theory]
